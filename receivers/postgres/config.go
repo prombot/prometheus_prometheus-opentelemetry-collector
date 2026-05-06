@@ -190,13 +190,9 @@ func decodeString(key string, value interface{}) (string, error) {
 	return parsed, nil
 }
 
-type configUnmarshaler struct{}
+type configDecoder struct{}
 
-func (configUnmarshaler) GetConfigStruct() prombridge.Config {
-	return defaultConfig()
-}
-
-func (configUnmarshaler) DecodeConfig(raw map[string]interface{}) (prombridge.Config, error) {
+func (configDecoder) DecodeConfig(raw map[string]interface{}) (prombridge.Config, error) {
 	return decodeConfig(raw)
 }
 

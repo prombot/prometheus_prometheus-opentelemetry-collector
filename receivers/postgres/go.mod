@@ -16,7 +16,7 @@ require (
 
 // We depend on https://github.com/prometheus/opentelemetry-collector-bridge/pull/30 which is not yet merged.
 // The mentioned PR removes the dependency on mapstructure tags.
-replace github.com/prometheus/opentelemetry-collector-bridge => github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260505204156-cecace51aa6d
+replace github.com/prometheus/opentelemetry-collector-bridge => github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506135953-3524daa1f1df
 
 require (
 	github.com/beorn7/perks v1.0.1 // indirect
