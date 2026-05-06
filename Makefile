@@ -4,7 +4,7 @@ OCB_VERSION ?= v0.151.0
 MANIFEST := builder-config.yaml
 BUILD_DIR := _build
 BUILDER_BIN := $(CURDIR)/.bin/builder
-RECEIVER_MODULES := receivers/stackdriver receivers/yace
+RECEIVER_MODULES := $(patsubst %/go.mod,%,$(wildcard receivers/*/go.mod))
 
 $(BUILDER_BIN):
 	mkdir -p "$(dir $(BUILDER_BIN))"
