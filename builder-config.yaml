@@ -40,4 +40,3 @@ telemetry:
 replaces:
   - github.com/prometheus/prometheus-opentelemetry-collector/receivers/stackdriver => ../receivers/stackdriver
   - github.com/prometheus/prometheus-opentelemetry-collector/receivers/yace => ../receivers/yace
-  - github.com/prometheus/opentelemetry-collector-bridge => github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506135953-3524daa1f1df

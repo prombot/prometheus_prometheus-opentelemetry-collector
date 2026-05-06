@@ -111,8 +111,8 @@ github.com/prometheus/client_model v0.6.2 h1:oBsgwpGs7iVziMvrGhE53c/GrLUsZdHnqNw
 github.com/prometheus/client_model v0.6.2/go.mod h1:y3m2F6Gdpfy6Ut/GBsUqTWZqCUvMVzSfMLjcu6wAwpE=
 github.com/prometheus/common v0.67.5 h1:pIgK94WWlQt1WLwAC5j2ynLaBRDiinoAb86HZHTUGI4=
 github.com/prometheus/common v0.67.5/go.mod h1:SjE/0MzDEEAyrdr5Gqc6G+sXI67maCxzaT3A2+HqjUw=
-github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506135953-3524daa1f1df h1:kOyDaa0qHbngMB8IJ4Pmyg5G/606y/K9vCFVRyn9bGY=
-github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506135953-3524daa1f1df/go.mod h1:fuGhlvuwXUwfY7zMpdyPJtVurr6vya/r6wBma8z78sY=
+github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506175129-5551af82db56 h1:BJZJyMdX0vF8R6GRTJYTce+/82SOa4tE2U0PNrW45cs=
+github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506175129-5551af82db56/go.mod h1:fuGhlvuwXUwfY7zMpdyPJtVurr6vya/r6wBma8z78sY=
 github.com/prometheus/procfs v0.20.1 h1:XwbrGOIplXW/AU3YhIhLODXMJYyC1isLFfYCsTEycfc=
 github.com/prometheus/procfs v0.20.1/go.mod h1:o9EMBZGRyvDrSPH1RqdxhojkuXstoe4UlK79eF5TGGo=
 github.com/r3labs/diff/v3 v3.0.1 h1:CBKqf3XmNRHXKmdU7mZP1w7TV0pDyVCis1AUHtA4Xtg=

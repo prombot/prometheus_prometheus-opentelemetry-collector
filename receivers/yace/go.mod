@@ -6,7 +6,7 @@ require (
 	github.com/prometheus-community/yet-another-cloudwatch-exporter v0.64.1-0.20260505135225-d2066a91725a
 	github.com/prometheus/client_golang v1.23.2
 	github.com/prometheus/client_model v0.6.2
-	github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260423181221-8d9338897ca9
+	github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506175129-5551af82db56
 	go.opentelemetry.io/collector/component v1.57.0
 	go.opentelemetry.io/collector/component/componenttest v0.151.0
 	go.opentelemetry.io/collector/consumer v1.57.0
@@ -16,10 +16,6 @@ require (
 	go.uber.org/zap v1.28.0
 	go.uber.org/zap/exp v0.3.0
 )
-
-// We depend on https://github.com/prometheus/opentelemetry-collector-bridge/pull/30 which is not yet merged.
-// The mentioned PR adds NewFactoryWithDecoder.
-replace github.com/prometheus/opentelemetry-collector-bridge => github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506135953-3524daa1f1df
 
 require (
 	github.com/aws/aws-sdk-go-v2 v1.41.6 // indirect
