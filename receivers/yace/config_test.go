@@ -17,6 +17,9 @@ import (
 	"path/filepath"
 	"reflect"
 	"testing"
+
+	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/clients/cloudwatch"
+	yaceconfig "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
 )
 
 func TestDefaultConfig(t *testing.T) {
@@ -149,6 +152,147 @@ func TestConfigValidateErrors(t *testing.T) {
 				t.Fatal("Validate() error = nil, want non-nil")
 			}
 		})
+	}
+}
+
+func TestDecodeConfig(t *testing.T) {
+	t.Parallel()
+
+	cfg, err := decodeConfig(map[string]interface{}{
+		"config_file":             validConfigFile(),
+		"fips_enabled":            true,
+		"aws_scrape_interval":     "2m",
+		"metrics_per_query":       42,
+		"labels_snake_case":       true,
+		"tagging_api_concurrency": 7,
+		"feature_flags":           []interface{}{"always-return-info-metrics"},
+		"cloudwatch_concurrency": map[string]interface{}{
+			"single_limit":          17,
+			"per_api_limit_enabled": true,
+			"list_metrics":          11,
+			"get_metric_data":       13,
+			"get_metric_statistics": 15,
+		},
+	})
+	if err != nil {
+		t.Fatalf("decodeConfig() error = %v", err)
+	}
+
+	want := &Config{
+		ConfigFile:        validConfigFile(),
+		FIPSEnabled:       true,
+		AWSScrapeInterval: "2m",
+		Config: yaceconfig.Config{
+			MetricsPerQuery:       42,
+			LabelsSnakeCase:       true,
+			TaggingAPIConcurrency: 7,
+			FeatureFlags:          []string{"always-return-info-metrics"},
+			CloudwatchConcurrency: cloudwatch.ConcurrencyConfig{
+				SingleLimit:         17,
+				PerAPILimitEnabled:  true,
+				ListMetrics:         11,
+				GetMetricData:       13,
+				GetMetricStatistics: 15,
+			},
+		},
+	}
+
+	if !reflect.DeepEqual(cfg, want) {
+		t.Fatalf("decoded config = %#v, want %#v", cfg, want)
+	}
+}
+
+func TestDecodeConfigErrors(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		raw  map[string]interface{}
+	}{
+		{
+			name: "unknown field",
+			raw: map[string]interface{}{
+				"unknown": true,
+			},
+		},
+		{
+			name: "invalid int",
+			raw: map[string]interface{}{
+				"metrics_per_query": "nope",
+			},
+		},
+		{
+			name: "invalid string slice item",
+			raw: map[string]interface{}{
+				"feature_flags": []interface{}{"always-return-info-metrics", 1},
+			},
+		},
+		{
+			name: "invalid cloudwatch concurrency",
+			raw: map[string]interface{}{
+				"cloudwatch_concurrency": "nope",
+			},
+		},
+		{
+			name: "unknown cloudwatch concurrency field",
+			raw: map[string]interface{}{
+				"cloudwatch_concurrency": map[string]interface{}{
+					"unknown": true,
+				},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if _, err := decodeConfig(tt.raw); err == nil {
+				t.Fatal("decodeConfig() error = nil, want non-nil")
+			}
+		})
+	}
+}
+
+func TestConfigDecoderCoversAllYACEConfigFields(t *testing.T) {
+	t.Parallel()
+
+	configType := reflect.TypeOf(yaceconfig.Config{})
+	for i := range configType.NumField() {
+		field := configType.Field(i)
+		if field.PkgPath != "" {
+			continue
+		}
+		if _, ok := configFieldDecoders[field.Name]; !ok {
+			t.Fatalf("YACE config field %s is not covered by the receiver decoder", field.Name)
+		}
+	}
+
+	for fieldName := range configFieldDecoders {
+		if _, ok := configType.FieldByName(fieldName); !ok {
+			t.Fatalf("receiver decoder covers unknown YACE config field %s", fieldName)
+		}
+	}
+}
+
+func TestConfigDecoderCoversAllCloudwatchConcurrencyConfigFields(t *testing.T) {
+	t.Parallel()
+
+	configType := reflect.TypeOf(cloudwatch.ConcurrencyConfig{})
+	for i := range configType.NumField() {
+		field := configType.Field(i)
+		if field.PkgPath != "" {
+			continue
+		}
+		if _, ok := concurrencyFieldDecoders[field.Name]; !ok {
+			t.Fatalf("cloudwatch concurrency config field %s is not covered by the receiver decoder", field.Name)
+		}
+	}
+
+	for fieldName := range concurrencyFieldDecoders {
+		if _, ok := configType.FieldByName(fieldName); !ok {
+			t.Fatalf("receiver decoder covers unknown cloudwatch concurrency config field %s", fieldName)
+		}
 	}
 }
 

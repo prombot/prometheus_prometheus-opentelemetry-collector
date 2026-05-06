@@ -51,7 +51,7 @@ func newFactoryWithLifecycleManagerBuilder(builder func() prombridge.ExporterLif
 				cfg component.Config,
 				next consumer.Metrics,
 			) (receiver.Metrics, error) {
-				factory := prombridge.NewFactory(receiverType, builder(), configUnmarshaler{})
+				factory := prombridge.NewFactoryWithDecoder(receiverType, builder(), configDecoder{})
 				return factory.CreateMetrics(ctx, set, cfg, next)
 			},
 			component.StabilityLevelAlpha,
@@ -61,5 +61,5 @@ func newFactoryWithLifecycleManagerBuilder(builder func() prombridge.ExporterLif
 
 var (
 	_ prombridge.ExporterLifecycleManager = (*lifecycleManager)(nil)
-	_ prombridge.ConfigUnmarshaler        = (configUnmarshaler{})
+	_ prombridge.ConfigDecoder            = (configDecoder{})
 )
