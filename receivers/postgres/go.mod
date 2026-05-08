@@ -3,23 +3,21 @@ module github.com/prometheus/prometheus-opentelemetry-collector/receivers/postgr
 go 1.25.0
 
 require (
-	github.com/prometheus-community/postgres_exporter v0.19.2-0.20260505195008-ebdc64eb9a3c
+	github.com/prometheus-community/postgres_exporter v0.19.2-0.20260508142547-ea23bead0f35
 	github.com/prometheus/client_golang v1.23.2
-	github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260428213750-b223e6767c10
+	github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506175129-5551af82db56
 	go.opentelemetry.io/collector/component v1.57.0
 	go.opentelemetry.io/collector/component/componenttest v0.151.0
 	go.opentelemetry.io/collector/consumer v1.57.0
 	go.opentelemetry.io/collector/consumer/consumertest v0.151.0
 	go.opentelemetry.io/collector/receiver v1.57.0
 	go.opentelemetry.io/collector/receiver/receivertest v0.151.0
+	go.uber.org/zap/exp v0.3.0
 )
-
-// We depend on https://github.com/prometheus/opentelemetry-collector-bridge/pull/30 which is not yet merged.
-// The mentioned PR removes the dependency on mapstructure tags.
-replace github.com/prometheus/opentelemetry-collector-bridge => github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506135953-3524daa1f1df
 
 require (
 	github.com/beorn7/perks v1.0.1 // indirect
+	github.com/blang/semver/v4 v4.0.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/davecgh/go-spew v1.1.1 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect
@@ -27,6 +25,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/hashicorp/go-version v1.9.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
+	github.com/lib/pq v1.10.9 // indirect
 	github.com/mitchellh/mapstructure v1.5.0 // indirect
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect

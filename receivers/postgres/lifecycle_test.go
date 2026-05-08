@@ -16,11 +16,13 @@ package otelcollector
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"reflect"
 	"testing"
 	"time"
 
 	"github.com/prometheus-community/postgres_exporter/config"
+	"github.com/prometheus/client_golang/prometheus"
 	prombridge "github.com/prometheus/opentelemetry-collector-bridge"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 )
@@ -35,16 +37,21 @@ func TestLifecycleManagerStart(t *testing.T) {
 			DisableSettingsMetrics: true,
 			MetricPrefix:           "custom",
 			AuthConfigFile:         "auth.yml",
-			CollectorNames:         []string{"stat_database"},
-			CollectionTimeout:      2 * time.Second,
+			Collectors: []config.CollectorConfig{{
+				Name:    "stat_database",
+				Enabled: true,
+			}},
+			CollectionTimeout: 2 * time.Second,
 		},
 	}
 
 	var got config.Config
+	collectorSet := &fakeCollectorSet{}
+	wantRegistry := prometheus.NewRegistry()
 	mgr := newLifecycleManager()
-	mgr.configure = func(cfg config.Config) error {
+	mgr.registryFactory = func(cfg config.Config, _ *slog.Logger) (*prometheus.Registry, collectorSetCloser, error) {
 		got = cfg
-		return nil
+		return wantRegistry, collectorSet, nil
 	}
 
 	reg, err := mgr.Start(context.Background(), receivertest.NewNopSettings(receiverType), cfg)
@@ -54,6 +61,9 @@ func TestLifecycleManagerStart(t *testing.T) {
 	if reg == nil {
 		t.Fatal("Start() returned nil registry")
 	}
+	if reg != wantRegistry {
+		t.Fatal("Start() returned unexpected registry")
+	}
 
 	want := config.Config{
 		DataSourceNames:        []string{"postgres://example/db"},
@@ -61,19 +71,14 @@ func TestLifecycleManagerStart(t *testing.T) {
 		DisableSettingsMetrics: true,
 		MetricPrefix:           "custom",
 		AuthConfigFile:         "auth.yml",
-		CollectorNames:         []string{"stat_database"},
-		CollectionTimeout:      2 * time.Second,
+		Collectors: []config.CollectorConfig{{
+			Name:    "stat_database",
+			Enabled: true,
+		}},
+		CollectionTimeout: 2 * time.Second,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("runtime config = %#v, want %#v", got, want)
-	}
-
-	metricFamilies, err := reg.Gather()
-	if err != nil {
-		t.Fatalf("Gather() error = %v", err)
-	}
-	if len(metricFamilies) != 0 {
-		t.Fatalf("Gather() returned %d metric families, want 0 while metric generation is postponed", len(metricFamilies))
 	}
 }
 
@@ -86,13 +91,13 @@ func TestLifecycleManagerStartRejectsInvalidConfigType(t *testing.T) {
 	}
 }
 
-func TestLifecycleManagerStartReturnsConfigureError(t *testing.T) {
+func TestLifecycleManagerStartReturnsRegistryFactoryError(t *testing.T) {
 	t.Parallel()
 
-	want := errors.New("configure failed")
+	want := errors.New("registry failed")
 	mgr := newLifecycleManager()
-	mgr.configure = func(config.Config) error {
-		return want
+	mgr.registryFactory = func(config.Config, *slog.Logger) (*prometheus.Registry, collectorSetCloser, error) {
+		return nil, nil, want
 	}
 
 	_, err := mgr.Start(context.Background(), receivertest.NewNopSettings(receiverType), defaultConfig())
@@ -104,9 +109,31 @@ func TestLifecycleManagerStartReturnsConfigureError(t *testing.T) {
 func TestLifecycleManagerShutdown(t *testing.T) {
 	t.Parallel()
 
-	if err := newLifecycleManager().Shutdown(context.Background()); err != nil {
+	mgr := newLifecycleManager()
+	collectorSet := &fakeCollectorSet{}
+	mgr.collectorSet = collectorSet
+
+	if err := mgr.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown() error = %v", err)
 	}
+	if collectorSet.closeCalls != 1 {
+		t.Fatalf("collectorSet close calls = %d, want 1", collectorSet.closeCalls)
+	}
+	if err := mgr.Shutdown(context.Background()); err != nil {
+		t.Fatalf("second Shutdown() error = %v", err)
+	}
+	if collectorSet.closeCalls != 1 {
+		t.Fatalf("collectorSet close calls after second shutdown = %d, want 1", collectorSet.closeCalls)
+	}
+}
+
+type fakeCollectorSet struct {
+	closeCalls int
+}
+
+func (s *fakeCollectorSet) Close() error {
+	s.closeCalls++
+	return nil
 }
 
 type fakeConfig struct{}

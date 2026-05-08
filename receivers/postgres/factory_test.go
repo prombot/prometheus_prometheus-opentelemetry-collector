@@ -49,8 +49,13 @@ func TestFactoryCreateMetrics(t *testing.T) {
 		"disable_settings_metrics": true,
 		"metric_prefix":            "custom",
 		"auth_config_file":         "auth.yml",
-		"collector_names":          []string{"stat_database"},
-		"collection_timeout":       "2s",
+		"collectors": []interface{}{
+			map[string]interface{}{
+				"name":    "stat_database",
+				"enabled": true,
+			},
+		},
+		"collection_timeout": "2s",
 	}
 
 	recv, err := factory.CreateMetrics(
