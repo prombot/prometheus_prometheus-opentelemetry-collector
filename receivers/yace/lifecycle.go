@@ -29,8 +29,6 @@ import (
 	"go.uber.org/zap/exp/zapslog"
 )
 
-type scraperBuilderFunc func(*slog.Logger, config.Config, model.JobsConfig, clients.Factory) (yaceScraper, error)
-
 type cachedClientFactory interface {
 	clients.Factory
 	Refresh()
@@ -44,7 +42,7 @@ type yaceScraper interface {
 
 type lifecycleManager struct {
 	newClientFactory func(*slog.Logger, model.JobsConfig, bool) (cachedClientFactory, error)
-	newScraper       scraperBuilderFunc
+	newScraper       func(*slog.Logger, config.Config, model.JobsConfig, clients.Factory) (yaceScraper, error)
 
 	cancel        context.CancelFunc
 	clientFactory cachedClientFactory
