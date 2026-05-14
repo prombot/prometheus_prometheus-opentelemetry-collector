@@ -46,8 +46,8 @@ func TestDefaultConfig(t *testing.T) {
 			t.Fatalf("defaults[%s] = %#v, want %#v", key, got, want)
 		}
 	}
-	if _, ok := defaults["config_file"]; ok {
-		t.Fatal("defaults[config_file] present, want omitted")
+	if _, ok := defaults["scrape_config_file"]; ok {
+		t.Fatal("defaults[scrape_config_file] present, want omitted")
 	}
 
 	cloudwatchDefaults, ok := defaults["cloudwatch_concurrency"].(map[string]interface{})
@@ -141,7 +141,7 @@ func TestDecodeConfig(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := decodeConfig(map[string]interface{}{
-		"config_file":             validScrapeConfigFile(),
+		"scrape_config_file":      validScrapeConfigFile(),
 		"fips_enabled":            true,
 		"metrics_per_query":       42,
 		"labels_snake_case":       true,
@@ -232,45 +232,16 @@ func TestDecodeConfigErrors(t *testing.T) {
 	}
 }
 
-func TestConfigDecoderCoversAllYACEConfigFields(t *testing.T) {
+func TestDecodeConfigDefaultsMatchYACEDefaultConfig(t *testing.T) {
 	t.Parallel()
 
-	configType := reflect.TypeOf(yaceconfig.Config{})
-	for i := range configType.NumField() {
-		field := configType.Field(i)
-		if field.PkgPath != "" {
-			continue
-		}
-		if _, ok := configFieldDecoders[field.Name]; !ok {
-			t.Fatalf("YACE config field %s is not covered by the receiver decoder", field.Name)
-		}
+	got, err := decodeConfig(defaultComponentDefaults())
+	if err != nil {
+		t.Fatalf("decodeConfig(defaultComponentDefaults()) error = %v", err)
 	}
-
-	for fieldName := range configFieldDecoders {
-		if _, ok := configType.FieldByName(fieldName); !ok {
-			t.Fatalf("receiver decoder covers unknown YACE config field %s", fieldName)
-		}
-	}
-}
-
-func TestConfigDecoderCoversAllCloudwatchConcurrencyConfigFields(t *testing.T) {
-	t.Parallel()
-
-	configType := reflect.TypeOf(yaceconfig.CloudWatchConcurrencyConfig{})
-	for i := range configType.NumField() {
-		field := configType.Field(i)
-		if field.PkgPath != "" {
-			continue
-		}
-		if _, ok := concurrencyFieldDecoders[field.Name]; !ok {
-			t.Fatalf("cloudwatch concurrency config field %s is not covered by the receiver decoder", field.Name)
-		}
-	}
-
-	for fieldName := range concurrencyFieldDecoders {
-		if _, ok := configType.FieldByName(fieldName); !ok {
-			t.Fatalf("receiver decoder covers unknown cloudwatch concurrency config field %s", fieldName)
-		}
+	want := yaceconfig.DefaultConfig()
+	if !reflect.DeepEqual(got, &want) {
+		t.Fatalf("decodeConfig(defaultComponentDefaults()) = %#v, want %#v", got, &want)
 	}
 }
 

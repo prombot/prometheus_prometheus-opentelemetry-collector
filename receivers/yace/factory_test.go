@@ -44,7 +44,7 @@ func TestFactoryCreateMetrics(t *testing.T) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*prombridge.ReceiverConfig)
 	cfg.ExporterConfig = map[string]interface{}{
-		"config_file": validScrapeConfigFile(),
+		"scrape_config_file": validScrapeConfigFile(),
 	}
 
 	recv, err := factory.CreateMetrics(
@@ -75,7 +75,7 @@ func TestFactoryCreateMetrics_DecodeCloudwatchConcurrency(t *testing.T) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*prombridge.ReceiverConfig)
 	cfg.ExporterConfig = map[string]interface{}{
-		"config_file": validScrapeConfigFile(),
+		"scrape_config_file": validScrapeConfigFile(),
 		"cloudwatch_concurrency": map[string]interface{}{
 			"single_limit":          17,
 			"per_api_limit_enabled": true,
@@ -132,12 +132,12 @@ func TestFactoryCreateMetrics_UsesDistinctLifecycleManagers(t *testing.T) {
 
 	cfgA := factory.CreateDefaultConfig().(*prombridge.ReceiverConfig)
 	cfgA.ExporterConfig = map[string]interface{}{
-		"config_file": validScrapeConfigFile(),
+		"scrape_config_file": validScrapeConfigFile(),
 	}
 
 	cfgB := factory.CreateDefaultConfig().(*prombridge.ReceiverConfig)
 	cfgB.ExporterConfig = map[string]interface{}{
-		"config_file": validScrapeConfigFile(),
+		"scrape_config_file": validScrapeConfigFile(),
 	}
 
 	recvA, err := factory.CreateMetrics(
