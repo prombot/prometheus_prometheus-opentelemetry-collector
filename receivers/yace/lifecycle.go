@@ -17,108 +17,97 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"sync"
-	"time"
 
-	exporter "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/clients"
+	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
+	yacemetrics "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/metrics"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/model"
+	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/promutil"
 	"github.com/prometheus/client_golang/prometheus"
 	prombridge "github.com/prometheus/opentelemetry-collector-bridge"
 	"go.opentelemetry.io/collector/receiver"
 	"go.uber.org/zap/exp/zapslog"
 )
 
-type factoryBuilderFunc func(*slog.Logger, model.JobsConfig, bool) (refreshingFactory, error)
+type scraperBuilderFunc func(*slog.Logger, config.Config, model.JobsConfig, clients.Factory) (yaceScraper, error)
 
-type lifecycleManager struct {
-	logger       *slog.Logger
-	newFactory   factoryBuilderFunc
-	buildMetrics metricsBuilderFunc
-
-	cancel    context.CancelFunc
-	wg        sync.WaitGroup
-	factory   refreshingFactory
-	collector *cachedCollector
+type cachedClientFactory interface {
+	clients.Factory
+	Refresh()
+	Clear()
 }
 
-type scrapeSession struct {
-	ctx     context.Context
-	jobsCfg model.JobsConfig
-	options []exporter.OptionsFunc
+type yaceScraper interface {
+	RegisterCollectors(*prometheus.Registry) error
+	Scrape(context.Context) ([]*promutil.PrometheusMetric, error)
+}
+
+type lifecycleManager struct {
+	newClientFactory func(*slog.Logger, model.JobsConfig, bool) (cachedClientFactory, error)
+	newScraper       scraperBuilderFunc
+
+	cancel        context.CancelFunc
+	clientFactory cachedClientFactory
 }
 
 func newLifecycleManager() *lifecycleManager {
 	return &lifecycleManager{
-		newFactory: func(logger *slog.Logger, jobsCfg model.JobsConfig, fips bool) (refreshingFactory, error) {
+		newClientFactory: func(logger *slog.Logger, jobsCfg model.JobsConfig, fips bool) (cachedClientFactory, error) {
 			return clients.NewFactory(logger, jobsCfg, fips)
 		},
-		buildMetrics: exporter.BuildPrometheusMetrics,
+		newScraper: func(logger *slog.Logger, cfg config.Config, jobsCfg model.JobsConfig, factory clients.Factory) (yaceScraper, error) {
+			return yacemetrics.NewScraper(logger, cfg, jobsCfg, factory)
+		},
 	}
 }
 
 func (m *lifecycleManager) Start(ctx context.Context, set receiver.Settings, exporterConfig prombridge.Config) (*prometheus.Registry, error) {
-	cfg, ok := exporterConfig.(*Config)
+	cfg, ok := exporterConfig.(*config.Config)
 	if !ok {
 		return nil, fmt.Errorf("invalid exporter config type: %T", exporterConfig)
 	}
 
 	logger := loggerFromSettings(set)
-	m.logger = logger
 
-	jobsCfg, err := cfg.jobsConfig(logger)
+	if err := cfg.Validate(); err != nil {
+		return nil, fmt.Errorf("invalid YACE runtime config: %w", err)
+	}
+
+	jobsCfg, err := jobsConfig(*cfg, logger)
 	if err != nil {
 		return nil, err
 	}
 
-	factory, err := m.newFactory(logger, jobsCfg, cfg.FIPSEnabled)
+	factory, err := m.newClientFactory(logger, jobsCfg, cfg.FIPSEnabled)
 	if err != nil {
 		return nil, fmt.Errorf("failed to construct aws client factory: %w", err)
 	}
 
-	options, err := cfg.exporterOptions()
+	scraper, err := m.newScraper(logger, *cfg, jobsCfg, factory)
 	if err != nil {
-		return nil, err
-	}
-
-	interval, err := cfg.awsScrapeInterval()
-	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to create YACE scraper: %w", err)
 	}
 
 	runCtx, cancel := context.WithCancel(context.Background())
-	collector := newCachedCollector()
 
 	registry := prometheus.NewRegistry()
-	for _, metric := range exporter.Metrics {
-		if err := registry.Register(metric); err != nil {
-			cancel()
-			return nil, fmt.Errorf("failed to register exporter metric %T: %w", metric, err)
-		}
+	if err := scraper.RegisterCollectors(registry); err != nil {
+		cancel()
+		return nil, fmt.Errorf("failed to register YACE scrape collectors: %w", err)
 	}
-	if err := registry.Register(collector); err != nil {
+	if err := registry.Register(newYACEScrapeCollector(runCtx, logger, scraper, factory)); err != nil {
 		cancel()
 		return nil, fmt.Errorf("failed to register yace collector: %w", err)
-	}
-
-	session := scrapeSession{
-		ctx:     runCtx,
-		jobsCfg: jobsCfg,
-		options: append([]exporter.OptionsFunc(nil), options...),
-	}
-
-	if err := m.scrapeOnce(session, collector, factory); err != nil {
-		m.logger.Error("initial YACE scrape failed", "err", err)
 	}
 
 	if m.cancel != nil {
 		m.cancel()
 	}
+	if m.clientFactory != nil {
+		m.clientFactory.Clear()
+	}
 	m.cancel = cancel
-	m.factory = factory
-	m.collector = collector
-	m.wg.Add(1)
-	go m.runLoop(session, collector, factory, interval)
+	m.clientFactory = factory
 
 	return registry, nil
 }
@@ -128,43 +117,10 @@ func (m *lifecycleManager) Shutdown(_ context.Context) error {
 		m.cancel()
 		m.cancel = nil
 	}
-	m.wg.Wait()
-	if m.factory != nil {
-		m.factory.Clear()
-		m.factory = nil
+	if m.clientFactory != nil {
+		m.clientFactory.Clear()
+		m.clientFactory = nil
 	}
-	m.collector = nil
-	return nil
-}
-
-func (m *lifecycleManager) runLoop(session scrapeSession, collector *cachedCollector, factory refreshingFactory, interval time.Duration) {
-	defer m.wg.Done()
-
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	for {
-		select {
-		case <-session.ctx.Done():
-			return
-		case <-ticker.C:
-			if err := m.scrapeOnce(session, collector, factory); err != nil {
-				m.logger.Error("background YACE scrape failed", "err", err)
-			}
-		}
-	}
-}
-
-func (m *lifecycleManager) scrapeOnce(session scrapeSession, collector *cachedCollector, factory refreshingFactory) error {
-	factory.Refresh()
-	defer factory.Clear()
-
-	metrics, err := m.buildMetrics(session.ctx, m.logger, session.jobsCfg, factory, session.options...)
-	if err != nil {
-		return err
-	}
-
-	collector.update(metrics)
 	return nil
 }
 

@@ -16,48 +16,49 @@ package otelcollector
 import (
 	"context"
 	"log/slog"
-	"sync/atomic"
+	"sync"
 
-	exporter "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg"
-	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/clients"
-	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/model"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/promutil"
 	"github.com/prometheus/client_golang/prometheus"
 )
 
-type metricsBuilderFunc func(context.Context, *slog.Logger, model.JobsConfig, clients.Factory, ...exporter.OptionsFunc) ([]*promutil.PrometheusMetric, error)
-
-type refreshingFactory interface {
-	clients.Factory
-	Refresh()
-	Clear()
+// yaceScrapeCollector adapts YACE's embedding API to Prometheus' pull
+// model. The bridge gathers the registry on its scrape_interval, and this
+// collector uses that gather as the signal to perform one YACE scrape.
+//
+// Prometheus collectors cannot return errors, so scrape failures are logged and
+// result in no generated CloudWatch metrics for that gather.
+type yaceScrapeCollector struct {
+	ctx     context.Context
+	logger  *slog.Logger
+	scraper yaceScraper
+	factory cachedClientFactory
+	mu      sync.Mutex
 }
 
-type metricSnapshot struct {
-	metrics []*promutil.PrometheusMetric
+func newYACEScrapeCollector(ctx context.Context, logger *slog.Logger, scraper yaceScraper, factory cachedClientFactory) *yaceScrapeCollector {
+	return &yaceScrapeCollector{
+		ctx:     ctx,
+		logger:  logger,
+		scraper: scraper,
+		factory: factory,
+	}
 }
 
-type cachedCollector struct {
-	snapshot atomic.Pointer[metricSnapshot]
-}
+func (c *yaceScrapeCollector) Describe(chan<- *prometheus.Desc) {}
 
-func newCachedCollector() *cachedCollector {
-	collector := &cachedCollector{}
-	collector.snapshot.Store(&metricSnapshot{})
-	return collector
-}
+func (c *yaceScrapeCollector) Collect(ch chan<- prometheus.Metric) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 
-func (c *cachedCollector) update(metrics []*promutil.PrometheusMetric) {
-	c.snapshot.Store(&metricSnapshot{metrics: metrics})
-}
+	c.factory.Refresh()
+	defer c.factory.Clear()
 
-func (c *cachedCollector) Describe(chan<- *prometheus.Desc) {}
-
-func (c *cachedCollector) Collect(ch chan<- prometheus.Metric) {
-	snapshot := c.snapshot.Load()
-	if snapshot == nil || len(snapshot.metrics) == 0 {
+	metrics, err := c.scraper.Scrape(c.ctx)
+	if err != nil {
+		c.logger.Error("YACE scrape failed", "err", err)
 		return
 	}
 
-	promutil.NewPrometheusCollector(snapshot.metrics).Collect(ch)
+	promutil.NewPrometheusCollector(metrics).Collect(ch)
 }

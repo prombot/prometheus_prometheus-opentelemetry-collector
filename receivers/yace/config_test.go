@@ -18,22 +18,18 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/clients/cloudwatch"
 	yaceconfig "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
 )
 
 func TestDefaultConfig(t *testing.T) {
 	t.Parallel()
 
-	cfg := defaultConfig()
+	cfg := yaceconfig.DefaultConfig()
 	if cfg.MetricsPerQuery <= 0 {
 		t.Fatalf("MetricsPerQuery = %d, want > 0", cfg.MetricsPerQuery)
 	}
 	if cfg.TaggingAPIConcurrency <= 0 {
 		t.Fatalf("TaggingAPIConcurrency = %d, want > 0", cfg.TaggingAPIConcurrency)
-	}
-	if cfg.AWSScrapeInterval != defaultAWSScrapeInterval {
-		t.Fatalf("AWSScrapeInterval = %q, want %q", cfg.AWSScrapeInterval, defaultAWSScrapeInterval)
 	}
 
 	defaults := defaultComponentDefaults()
@@ -44,7 +40,6 @@ func TestDefaultConfig(t *testing.T) {
 		"labels_snake_case":       cfg.LabelsSnakeCase,
 		"tagging_api_concurrency": cfg.TaggingAPIConcurrency,
 		"feature_flags":           cfg.FeatureFlags,
-		"aws_scrape_interval":     cfg.AWSScrapeInterval,
 	}
 	for key, want := range expectedDefaults {
 		if got := defaults[key]; !reflect.DeepEqual(got, want) {
@@ -77,15 +72,15 @@ func TestDefaultConfig(t *testing.T) {
 func TestConfigValidateAndJobsConfig(t *testing.T) {
 	t.Parallel()
 
-	cfg := defaultConfig()
-	cfg.ConfigFile = validConfigFile()
+	cfg := yaceconfig.DefaultConfig()
+	cfg.ScrapeConfigFile = validScrapeConfigFile()
 	cfg.FeatureFlags = []string{"always-return-info-metrics"}
 
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("Validate() error = %v", err)
 	}
 
-	jobsCfg, err := cfg.jobsConfig(nil)
+	jobsCfg, err := jobsConfig(cfg, nil)
 	if err != nil {
 		t.Fatalf("jobsConfig() error = %v", err)
 	}
@@ -108,37 +103,13 @@ func TestConfigValidateErrors(t *testing.T) {
 
 	tests := []struct {
 		name string
-		cfg  *Config
+		cfg  *yaceconfig.Config
 	}{
 		{
-			name: "missing config file",
-			cfg: func() *Config {
-				cfg := validConfig()
-				cfg.ConfigFile = ""
-				return cfg
-			}(),
-		},
-		{
 			name: "invalid metrics_per_query",
-			cfg: func() *Config {
+			cfg: func() *yaceconfig.Config {
 				cfg := validConfig()
 				cfg.MetricsPerQuery = 0
-				return cfg
-			}(),
-		},
-		{
-			name: "invalid aws_scrape_interval",
-			cfg: func() *Config {
-				cfg := validConfig()
-				cfg.AWSScrapeInterval = "nope"
-				return cfg
-			}(),
-		},
-		{
-			name: "invalid config_file path",
-			cfg: func() *Config {
-				cfg := validConfig()
-				cfg.ConfigFile = filepath.Join("testdata", "missing.yml")
 				return cfg
 			}(),
 		},
@@ -155,13 +126,23 @@ func TestConfigValidateErrors(t *testing.T) {
 	}
 }
 
+func TestJobsConfigErrors(t *testing.T) {
+	t.Parallel()
+
+	cfg := validConfig()
+	cfg.ScrapeConfigFile = filepath.Join("testdata", "missing.yml")
+
+	if _, err := jobsConfig(*cfg, nil); err == nil {
+		t.Fatal("jobsConfig() error = nil, want non-nil")
+	}
+}
+
 func TestDecodeConfig(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := decodeConfig(map[string]interface{}{
-		"config_file":             validConfigFile(),
+		"config_file":             validScrapeConfigFile(),
 		"fips_enabled":            true,
-		"aws_scrape_interval":     "2m",
 		"metrics_per_query":       42,
 		"labels_snake_case":       true,
 		"tagging_api_concurrency": 7,
@@ -178,22 +159,19 @@ func TestDecodeConfig(t *testing.T) {
 		t.Fatalf("decodeConfig() error = %v", err)
 	}
 
-	want := &Config{
-		ConfigFile:        validConfigFile(),
-		FIPSEnabled:       true,
-		AWSScrapeInterval: "2m",
-		Config: yaceconfig.Config{
-			MetricsPerQuery:       42,
-			LabelsSnakeCase:       true,
-			TaggingAPIConcurrency: 7,
-			FeatureFlags:          []string{"always-return-info-metrics"},
-			CloudwatchConcurrency: cloudwatch.ConcurrencyConfig{
-				SingleLimit:         17,
-				PerAPILimitEnabled:  true,
-				ListMetrics:         11,
-				GetMetricData:       13,
-				GetMetricStatistics: 15,
-			},
+	want := &yaceconfig.Config{
+		ScrapeConfigFile:      validScrapeConfigFile(),
+		MetricsPerQuery:       42,
+		LabelsSnakeCase:       true,
+		TaggingAPIConcurrency: 7,
+		FeatureFlags:          []string{"always-return-info-metrics"},
+		FIPSEnabled:           true,
+		CloudwatchConcurrency: yaceconfig.CloudWatchConcurrencyConfig{
+			SingleLimit:         17,
+			PerAPILimitEnabled:  true,
+			ListMetrics:         11,
+			GetMetricData:       13,
+			GetMetricStatistics: 15,
 		},
 	}
 
@@ -278,7 +256,7 @@ func TestConfigDecoderCoversAllYACEConfigFields(t *testing.T) {
 func TestConfigDecoderCoversAllCloudwatchConcurrencyConfigFields(t *testing.T) {
 	t.Parallel()
 
-	configType := reflect.TypeOf(cloudwatch.ConcurrencyConfig{})
+	configType := reflect.TypeOf(yaceconfig.CloudWatchConcurrencyConfig{})
 	for i := range configType.NumField() {
 		field := configType.Field(i)
 		if field.PkgPath != "" {
@@ -296,12 +274,12 @@ func TestConfigDecoderCoversAllCloudwatchConcurrencyConfigFields(t *testing.T) {
 	}
 }
 
-func validConfig() *Config {
-	cfg := defaultConfig()
-	cfg.ConfigFile = validConfigFile()
-	return cfg
+func validConfig() *yaceconfig.Config {
+	cfg := yaceconfig.DefaultConfig()
+	cfg.ScrapeConfigFile = validScrapeConfigFile()
+	return &cfg
 }
 
-func validConfigFile() string {
+func validScrapeConfigFile() string {
 	return filepath.Join("testdata", "sts_region.ok.yml")
 }

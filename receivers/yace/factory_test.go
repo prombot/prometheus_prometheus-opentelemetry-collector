@@ -17,6 +17,7 @@ import (
 	"context"
 	"testing"
 
+	yaceconfig "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
 	"github.com/prometheus/client_golang/prometheus"
 	prombridge "github.com/prometheus/opentelemetry-collector-bridge"
 	"go.opentelemetry.io/collector/component/componenttest"
@@ -43,7 +44,7 @@ func TestFactoryCreateMetrics(t *testing.T) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*prombridge.ReceiverConfig)
 	cfg.ExporterConfig = map[string]interface{}{
-		"config_file": validConfigFile(),
+		"config_file": validScrapeConfigFile(),
 	}
 
 	recv, err := factory.CreateMetrics(
@@ -59,12 +60,12 @@ func TestFactoryCreateMetrics(t *testing.T) {
 		t.Fatal("CreateMetrics() returned nil")
 	}
 
-	exporterCfg, ok := cfg.GetExporterConfig().(*Config)
+	exporterCfg, ok := cfg.GetExporterConfig().(*yaceconfig.Config)
 	if !ok {
-		t.Fatalf("GetExporterConfig() type = %T, want *Config", cfg.GetExporterConfig())
+		t.Fatalf("GetExporterConfig() type = %T, want *config.Config", cfg.GetExporterConfig())
 	}
-	if exporterCfg.ConfigFile != validConfigFile() {
-		t.Fatalf("exporterCfg.ConfigFile = %q, want %q", exporterCfg.ConfigFile, validConfigFile())
+	if exporterCfg.ScrapeConfigFile != validScrapeConfigFile() {
+		t.Fatalf("exporterCfg.ScrapeConfigFile = %q, want %q", exporterCfg.ScrapeConfigFile, validScrapeConfigFile())
 	}
 }
 
@@ -74,7 +75,7 @@ func TestFactoryCreateMetrics_DecodeCloudwatchConcurrency(t *testing.T) {
 	factory := NewFactory()
 	cfg := factory.CreateDefaultConfig().(*prombridge.ReceiverConfig)
 	cfg.ExporterConfig = map[string]interface{}{
-		"config_file": validConfigFile(),
+		"config_file": validScrapeConfigFile(),
 		"cloudwatch_concurrency": map[string]interface{}{
 			"single_limit":          17,
 			"per_api_limit_enabled": true,
@@ -97,9 +98,9 @@ func TestFactoryCreateMetrics_DecodeCloudwatchConcurrency(t *testing.T) {
 		t.Fatal("CreateMetrics() returned nil")
 	}
 
-	exporterCfg, ok := cfg.GetExporterConfig().(*Config)
+	exporterCfg, ok := cfg.GetExporterConfig().(*yaceconfig.Config)
 	if !ok {
-		t.Fatalf("GetExporterConfig() type = %T, want *Config", cfg.GetExporterConfig())
+		t.Fatalf("GetExporterConfig() type = %T, want *config.Config", cfg.GetExporterConfig())
 	}
 
 	if exporterCfg.CloudwatchConcurrency.SingleLimit != 17 {
@@ -131,12 +132,12 @@ func TestFactoryCreateMetrics_UsesDistinctLifecycleManagers(t *testing.T) {
 
 	cfgA := factory.CreateDefaultConfig().(*prombridge.ReceiverConfig)
 	cfgA.ExporterConfig = map[string]interface{}{
-		"config_file": validConfigFile(),
+		"config_file": validScrapeConfigFile(),
 	}
 
 	cfgB := factory.CreateDefaultConfig().(*prombridge.ReceiverConfig)
 	cfgB.ExporterConfig = map[string]interface{}{
-		"config_file": validConfigFile(),
+		"config_file": validScrapeConfigFile(),
 	}
 
 	recvA, err := factory.CreateMetrics(

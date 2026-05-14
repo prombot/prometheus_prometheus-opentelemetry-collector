@@ -3,7 +3,7 @@ module github.com/prometheus/prometheus-opentelemetry-collector/receivers/yace
 go 1.25.0
 
 require (
-	github.com/prometheus-community/yet-another-cloudwatch-exporter v0.64.1-0.20260505135225-d2066a91725a
+	github.com/prometheus-community/yet-another-cloudwatch-exporter v0.64.1-0.20260514200301-dbfbc0a08094
 	github.com/prometheus/client_golang v1.23.2
 	github.com/prometheus/client_model v0.6.2
 	github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506175129-5551af82db56

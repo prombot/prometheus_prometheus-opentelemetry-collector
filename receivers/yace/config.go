@@ -18,39 +18,16 @@ import (
 	"io"
 	"log/slog"
 	"slices"
-	"time"
 
-	exporter "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg"
-	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/clients/cloudwatch"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/model"
 	prombridge "github.com/prometheus/opentelemetry-collector-bridge"
 )
 
-const defaultAWSScrapeInterval = "60s"
-
-// Config maps OTel receiver configuration into YACE's runtime configuration.
-type Config struct {
-	ConfigFile        string
-	FIPSEnabled       bool
-	AWSScrapeInterval string
-	config.Config
-}
-
-var _ prombridge.Config = (*Config)(nil)
-
-func defaultConfig() *Config {
-	return &Config{
-		AWSScrapeInterval: defaultAWSScrapeInterval,
-		Config:            config.DefaultConfig(),
-	}
-}
-
 func defaultComponentDefaults() map[string]interface{} {
-	cfg := defaultConfig()
+	cfg := config.DefaultConfig()
 	return map[string]interface{}{
 		"fips_enabled":            cfg.FIPSEnabled,
-		"aws_scrape_interval":     cfg.AWSScrapeInterval,
 		"metrics_per_query":       cfg.MetricsPerQuery,
 		"labels_snake_case":       cfg.LabelsSnakeCase,
 		"tagging_api_concurrency": cfg.TaggingAPIConcurrency,
@@ -65,50 +42,16 @@ func defaultComponentDefaults() map[string]interface{} {
 	}
 }
 
-func (c *Config) Validate() error {
-	if c.ConfigFile == "" {
-		return fmt.Errorf("config_file must not be empty")
-	}
-	if _, err := c.awsScrapeInterval(); err != nil {
-		return err
-	}
-	if _, err := c.exporterOptions(); err != nil {
-		return err
-	}
-	_, err := c.jobsConfig(discardLogger())
-	return err
-}
-
-func (c *Config) jobsConfig(logger *slog.Logger) (model.JobsConfig, error) {
-	if c.ConfigFile == "" {
+func jobsConfig(cfg config.Config, logger *slog.Logger) (model.JobsConfig, error) {
+	if cfg.ScrapeConfigFile == "" {
 		return model.JobsConfig{}, fmt.Errorf("config_file must not be empty")
 	}
 	if logger == nil {
 		logger = discardLogger()
 	}
 
-	scrapeConf := config.AWScrapeConfig{}
-	return scrapeConf.Load(c.ConfigFile, logger)
-}
-
-func (c *Config) exporterOptions() ([]exporter.OptionsFunc, error) {
-	return exporter.ConfigOptions(c.Config)
-}
-
-func (c *Config) awsScrapeInterval() (time.Duration, error) {
-	raw := c.AWSScrapeInterval
-	if raw == "" {
-		raw = defaultAWSScrapeInterval
-	}
-
-	interval, err := time.ParseDuration(raw)
-	if err != nil {
-		return 0, fmt.Errorf("aws_scrape_interval: invalid duration %q: %w", raw, err)
-	}
-	if interval <= 0 {
-		return 0, fmt.Errorf("aws_scrape_interval must be greater than 0")
-	}
-	return interval, nil
+	scrapeConf := config.ScrapeConf{}
+	return scrapeConf.Load(cfg.ScrapeConfigFile, logger)
 }
 
 func discardLogger() *slog.Logger {
@@ -123,13 +66,13 @@ func (configDecoder) DecodeConfig(raw map[string]interface{}) (prombridge.Config
 
 type configFieldDecoder struct {
 	configKey string
-	decode    func(*Config, interface{}) error
+	decode    func(*config.Config, interface{}) error
 }
 
 var configFieldDecoders = map[string]configFieldDecoder{
 	"MetricsPerQuery": {
 		configKey: "metrics_per_query",
-		decode: func(cfg *Config, value interface{}) error {
+		decode: func(cfg *config.Config, value interface{}) error {
 			parsed, err := decodeInt("metrics_per_query", value)
 			if err != nil {
 				return err
@@ -140,7 +83,7 @@ var configFieldDecoders = map[string]configFieldDecoder{
 	},
 	"LabelsSnakeCase": {
 		configKey: "labels_snake_case",
-		decode: func(cfg *Config, value interface{}) error {
+		decode: func(cfg *config.Config, value interface{}) error {
 			parsed, err := decodeBool("labels_snake_case", value)
 			if err != nil {
 				return err
@@ -151,7 +94,7 @@ var configFieldDecoders = map[string]configFieldDecoder{
 	},
 	"TaggingAPIConcurrency": {
 		configKey: "tagging_api_concurrency",
-		decode: func(cfg *Config, value interface{}) error {
+		decode: func(cfg *config.Config, value interface{}) error {
 			parsed, err := decodeInt("tagging_api_concurrency", value)
 			if err != nil {
 				return err
@@ -162,7 +105,7 @@ var configFieldDecoders = map[string]configFieldDecoder{
 	},
 	"FeatureFlags": {
 		configKey: "feature_flags",
-		decode: func(cfg *Config, value interface{}) error {
+		decode: func(cfg *config.Config, value interface{}) error {
 			parsed, err := decodeStringSlice("feature_flags", value)
 			if err != nil {
 				return err
@@ -171,9 +114,31 @@ var configFieldDecoders = map[string]configFieldDecoder{
 			return nil
 		},
 	},
+	"ScrapeConfigFile": {
+		configKey: "config_file",
+		decode: func(cfg *config.Config, value interface{}) error {
+			parsed, err := decodeString("config_file", value)
+			if err != nil {
+				return err
+			}
+			cfg.ScrapeConfigFile = parsed
+			return nil
+		},
+	},
+	"FIPSEnabled": {
+		configKey: "fips_enabled",
+		decode: func(cfg *config.Config, value interface{}) error {
+			parsed, err := decodeBool("fips_enabled", value)
+			if err != nil {
+				return err
+			}
+			cfg.FIPSEnabled = parsed
+			return nil
+		},
+	},
 	"CloudwatchConcurrency": {
 		configKey: "cloudwatch_concurrency",
-		decode: func(cfg *Config, value interface{}) error {
+		decode: func(cfg *config.Config, value interface{}) error {
 			parsed, err := decodeCloudwatchConcurrency(value)
 			if err != nil {
 				return err
@@ -184,42 +149,15 @@ var configFieldDecoders = map[string]configFieldDecoder{
 	},
 }
 
-var receiverFieldDecoders = map[string]func(*Config, interface{}) error{
-	"config_file": func(cfg *Config, value interface{}) error {
-		parsed, err := decodeString("config_file", value)
-		if err != nil {
-			return err
-		}
-		cfg.ConfigFile = parsed
-		return nil
-	},
-	"fips_enabled": func(cfg *Config, value interface{}) error {
-		parsed, err := decodeBool("fips_enabled", value)
-		if err != nil {
-			return err
-		}
-		cfg.FIPSEnabled = parsed
-		return nil
-	},
-	"aws_scrape_interval": func(cfg *Config, value interface{}) error {
-		parsed, err := decodeString("aws_scrape_interval", value)
-		if err != nil {
-			return err
-		}
-		cfg.AWSScrapeInterval = parsed
-		return nil
-	},
-}
-
 type concurrencyFieldDecoder struct {
 	configKey string
-	decode    func(*cloudwatch.ConcurrencyConfig, interface{}) error
+	decode    func(*config.CloudWatchConcurrencyConfig, interface{}) error
 }
 
 var concurrencyFieldDecoders = map[string]concurrencyFieldDecoder{
 	"PerAPILimitEnabled": {
 		configKey: "per_api_limit_enabled",
-		decode: func(cfg *cloudwatch.ConcurrencyConfig, value interface{}) error {
+		decode: func(cfg *config.CloudWatchConcurrencyConfig, value interface{}) error {
 			parsed, err := decodeBool("per_api_limit_enabled", value)
 			if err != nil {
 				return err
@@ -230,7 +168,7 @@ var concurrencyFieldDecoders = map[string]concurrencyFieldDecoder{
 	},
 	"SingleLimit": {
 		configKey: "single_limit",
-		decode: func(cfg *cloudwatch.ConcurrencyConfig, value interface{}) error {
+		decode: func(cfg *config.CloudWatchConcurrencyConfig, value interface{}) error {
 			parsed, err := decodeInt("single_limit", value)
 			if err != nil {
 				return err
@@ -241,7 +179,7 @@ var concurrencyFieldDecoders = map[string]concurrencyFieldDecoder{
 	},
 	"ListMetrics": {
 		configKey: "list_metrics",
-		decode: func(cfg *cloudwatch.ConcurrencyConfig, value interface{}) error {
+		decode: func(cfg *config.CloudWatchConcurrencyConfig, value interface{}) error {
 			parsed, err := decodeInt("list_metrics", value)
 			if err != nil {
 				return err
@@ -252,7 +190,7 @@ var concurrencyFieldDecoders = map[string]concurrencyFieldDecoder{
 	},
 	"GetMetricData": {
 		configKey: "get_metric_data",
-		decode: func(cfg *cloudwatch.ConcurrencyConfig, value interface{}) error {
+		decode: func(cfg *config.CloudWatchConcurrencyConfig, value interface{}) error {
 			parsed, err := decodeInt("get_metric_data", value)
 			if err != nil {
 				return err
@@ -263,7 +201,7 @@ var concurrencyFieldDecoders = map[string]concurrencyFieldDecoder{
 	},
 	"GetMetricStatistics": {
 		configKey: "get_metric_statistics",
-		decode: func(cfg *cloudwatch.ConcurrencyConfig, value interface{}) error {
+		decode: func(cfg *config.CloudWatchConcurrencyConfig, value interface{}) error {
 			parsed, err := decodeInt("get_metric_statistics", value)
 			if err != nil {
 				return err
@@ -274,12 +212,10 @@ var concurrencyFieldDecoders = map[string]concurrencyFieldDecoder{
 	},
 }
 
-func decodeConfig(raw map[string]interface{}) (*Config, error) {
-	cfg := defaultConfig()
-	decodersByKey := make(map[string]func(*Config, interface{}) error, len(configFieldDecoders)+len(receiverFieldDecoders))
-	for key, decoder := range receiverFieldDecoders {
-		decodersByKey[key] = decoder
-	}
+func decodeConfig(raw map[string]interface{}) (*config.Config, error) {
+	cfg := config.DefaultConfig()
+	cfgPtr := &cfg
+	decodersByKey := make(map[string]func(*config.Config, interface{}) error, len(configFieldDecoders))
 	for _, decoder := range configFieldDecoders {
 		decodersByKey[decoder.configKey] = decoder.decode
 	}
@@ -289,19 +225,19 @@ func decodeConfig(raw map[string]interface{}) (*Config, error) {
 		if !ok {
 			return nil, fmt.Errorf("unknown YACE receiver config field %q", key)
 		}
-		if err := decoder(cfg, value); err != nil {
+		if err := decoder(cfgPtr, value); err != nil {
 			return nil, err
 		}
 	}
 
-	return cfg, nil
+	return cfgPtr, nil
 }
 
-func decodeCloudwatchConcurrency(value interface{}) (cloudwatch.ConcurrencyConfig, error) {
+func decodeCloudwatchConcurrency(value interface{}) (config.CloudWatchConcurrencyConfig, error) {
 	cfg := config.DefaultCloudwatchConcurrency
 	raw, ok := value.(map[string]interface{})
 	if !ok {
-		return cloudwatch.ConcurrencyConfig{}, fmt.Errorf("cloudwatch_concurrency must be a map, got %T", value)
+		return config.CloudWatchConcurrencyConfig{}, fmt.Errorf("cloudwatch_concurrency must be a map, got %T", value)
 	}
 
 	decodersByKey := make(map[string]concurrencyFieldDecoder, len(concurrencyFieldDecoders))
@@ -312,10 +248,10 @@ func decodeCloudwatchConcurrency(value interface{}) (cloudwatch.ConcurrencyConfi
 	for key, value := range raw {
 		decoder, ok := decodersByKey[key]
 		if !ok {
-			return cloudwatch.ConcurrencyConfig{}, fmt.Errorf("unknown cloudwatch_concurrency field %q", key)
+			return config.CloudWatchConcurrencyConfig{}, fmt.Errorf("unknown cloudwatch_concurrency field %q", key)
 		}
 		if err := decoder.decode(&cfg, value); err != nil {
-			return cloudwatch.ConcurrencyConfig{}, err
+			return config.CloudWatchConcurrencyConfig{}, err
 		}
 	}
 

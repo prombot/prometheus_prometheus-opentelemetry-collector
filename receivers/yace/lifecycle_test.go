@@ -19,13 +19,12 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
-	"time"
 
-	exporter "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/clients"
+	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/model"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/promutil"
+	"github.com/prometheus/client_golang/prometheus"
 	prombridge "github.com/prometheus/opentelemetry-collector-bridge"
 	"go.opentelemetry.io/collector/receiver/receivertest"
 	"go.uber.org/zap"
@@ -36,59 +35,56 @@ import (
 func TestLifecycleManagerStart(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		factory := &stubFactory{}
-		var buildCalls atomic.Int32
-		mgr := newLifecycleManager()
-		mgr.newFactory = func(*slog.Logger, model.JobsConfig, bool) (refreshingFactory, error) {
-			return factory, nil
-		}
-		mgr.buildMetrics = func(context.Context, *slog.Logger, model.JobsConfig, clients.Factory, ...exporter.OptionsFunc) ([]*promutil.PrometheusMetric, error) {
-			buildCalls.Add(1)
-			return []*promutil.PrometheusMetric{{
-				Name:  "yace_test_metric",
-				Value: 7,
-			}}, nil
-		}
+	factory := &stubFactory{}
+	var buildCalls atomic.Int32
+	mgr := newLifecycleManager()
+	mgr.newClientFactory = func(*slog.Logger, model.JobsConfig, bool) (cachedClientFactory, error) {
+		return factory, nil
+	}
+	mgr.newScraper = func(*slog.Logger, config.Config, model.JobsConfig, clients.Factory) (yaceScraper, error) {
+		return &fakeScraper{
+			scrape: func(context.Context) ([]*promutil.PrometheusMetric, error) {
+				buildCalls.Add(1)
+				return []*promutil.PrometheusMetric{{
+					Name:  "yace_test_metric",
+					Value: 7,
+				}}, nil
+			},
+		}, nil
+	}
 
-		cfg := validConfig()
-		cfg.AWSScrapeInterval = "10ms"
-		settings := receivertest.NewNopSettings(receiverType)
+	registry, err := mgr.Start(context.Background(), receivertest.NewNopSettings(receiverType), validConfig())
+	if err != nil {
+		t.Fatalf("Start() error = %v", err)
+	}
+	if registry == nil {
+		t.Fatal("Start() returned nil registry")
+	}
 
-		registry, err := mgr.Start(context.Background(), settings, cfg)
-		if err != nil {
-			t.Fatalf("Start() error = %v", err)
-		}
-		if registry == nil {
-			t.Fatal("Start() returned nil registry")
-		}
+	metricFamilies, err := registry.Gather()
+	if err != nil {
+		t.Fatalf("registry.Gather() error = %v", err)
+	}
+	if buildCalls.Load() != 1 {
+		t.Fatalf("buildCalls = %d, want 1", buildCalls.Load())
+	}
+	if !containsMetric(metricFamilies, "yace_test_metric") {
+		t.Fatal("yace_test_metric not found in gathered metrics")
+	}
 
-		metricFamilies, err := registry.Gather()
-		if err != nil {
-			t.Fatalf("registry.Gather() error = %v", err)
-		}
-		if buildCalls.Load() < 1 {
-			t.Fatalf("buildCalls = %d, want at least 1", buildCalls.Load())
-		}
-		if !containsMetric(metricFamilies, "yace_test_metric") {
-			t.Fatal("yace_test_metric not found in gathered metrics")
-		}
+	if _, err := registry.Gather(); err != nil {
+		t.Fatalf("second registry.Gather() error = %v", err)
+	}
+	if buildCalls.Load() != 2 {
+		t.Fatalf("buildCalls = %d, want 2 after second gather", buildCalls.Load())
+	}
 
-		synctest.Wait()
-		time.Sleep(10 * time.Millisecond)
-		synctest.Wait()
-
-		if buildCalls.Load() < 2 {
-			t.Fatalf("buildCalls = %d, want at least 2 after background loop", buildCalls.Load())
-		}
-
-		if err := mgr.Shutdown(context.Background()); err != nil {
-			t.Fatalf("Shutdown() error = %v", err)
-		}
-		if factory.clearCount < 1 {
-			t.Fatalf("factory.clearCount = %d, want at least 1", factory.clearCount)
-		}
-	})
+	if err := mgr.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown() error = %v", err)
+	}
+	if factory.clearCount < 1 {
+		t.Fatalf("factory.clearCount = %d, want at least 1", factory.clearCount)
+	}
 }
 
 func TestLifecycleManagerStartErrors(t *testing.T) {
@@ -109,7 +105,7 @@ func TestLifecycleManagerStartErrors(t *testing.T) {
 			cfg:  validConfig(),
 			mgr: func() *lifecycleManager {
 				mgr := newLifecycleManager()
-				mgr.newFactory = func(*slog.Logger, model.JobsConfig, bool) (refreshingFactory, error) {
+				mgr.newClientFactory = func(*slog.Logger, model.JobsConfig, bool) (cachedClientFactory, error) {
 					return nil, errors.New("boom")
 				}
 				return mgr
@@ -140,28 +136,32 @@ func TestLifecycleManagerStartUsesReceiverLogger(t *testing.T) {
 	settings.Logger = zap.New(observedCore)
 
 	mgr := newLifecycleManager()
-	mgr.newFactory = func(*slog.Logger, model.JobsConfig, bool) (refreshingFactory, error) {
+	mgr.newClientFactory = func(*slog.Logger, model.JobsConfig, bool) (cachedClientFactory, error) {
 		return &stubFactory{}, nil
 	}
-	mgr.buildMetrics = func(context.Context, *slog.Logger, model.JobsConfig, clients.Factory, ...exporter.OptionsFunc) ([]*promutil.PrometheusMetric, error) {
-		return nil, errors.New("boom")
+	mgr.newScraper = func(*slog.Logger, config.Config, model.JobsConfig, clients.Factory) (yaceScraper, error) {
+		return &fakeScraper{
+			scrape: func(context.Context) ([]*promutil.PrometheusMetric, error) {
+				return nil, errors.New("boom")
+			},
+		}, nil
 	}
 
-	cfg := validConfig()
-	cfg.AWSScrapeInterval = "1h"
-
-	registry, err := mgr.Start(context.Background(), settings, cfg)
+	registry, err := mgr.Start(context.Background(), settings, validConfig())
 	if err != nil {
 		t.Fatalf("Start() error = %v", err)
 	}
 	if registry == nil {
 		t.Fatal("Start() returned nil registry")
 	}
+	if _, err := registry.Gather(); err != nil {
+		t.Fatalf("registry.Gather() error = %v", err)
+	}
 	if err := mgr.Shutdown(context.Background()); err != nil {
 		t.Fatalf("Shutdown() error = %v", err)
 	}
 
-	entries := observedLogs.FilterMessage("initial YACE scrape failed").All()
+	entries := observedLogs.FilterMessage("YACE scrape failed").All()
 	if len(entries) != 1 {
 		t.Fatalf("len(entries) = %d, want 1", len(entries))
 	}
@@ -170,3 +170,22 @@ func TestLifecycleManagerStartUsesReceiverLogger(t *testing.T) {
 type fakeConfig struct{}
 
 func (fakeConfig) Validate() error { return nil }
+
+type fakeScraper struct {
+	register func(*prometheus.Registry) error
+	scrape   func(context.Context) ([]*promutil.PrometheusMetric, error)
+}
+
+func (s *fakeScraper) RegisterCollectors(registry *prometheus.Registry) error {
+	if s.register == nil {
+		return nil
+	}
+	return s.register(registry)
+}
+
+func (s *fakeScraper) Scrape(ctx context.Context) ([]*promutil.PrometheusMetric, error) {
+	if s.scrape == nil {
+		return nil, nil
+	}
+	return s.scrape(ctx)
+}

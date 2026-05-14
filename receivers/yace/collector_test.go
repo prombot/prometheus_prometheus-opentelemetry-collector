@@ -14,6 +14,7 @@
 package otelcollector
 
 import (
+	"context"
 	"testing"
 
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/clients/account"
@@ -25,14 +26,18 @@ import (
 	dto "github.com/prometheus/client_model/go"
 )
 
-func TestCachedCollectorCollect(t *testing.T) {
+func TestYACEScrapeCollectorCollect(t *testing.T) {
 	t.Parallel()
 
-	collector := newCachedCollector()
-	collector.update([]*promutil.PrometheusMetric{{
-		Name:  "yace_test_metric",
-		Value: 42,
-	}})
+	factory := &stubFactory{}
+	collector := newYACEScrapeCollector(context.Background(), discardLogger(), &fakeScraper{
+		scrape: func(context.Context) ([]*promutil.PrometheusMetric, error) {
+			return []*promutil.PrometheusMetric{{
+				Name:  "yace_test_metric",
+				Value: 42,
+			}}, nil
+		},
+	}, factory)
 
 	registry := prometheus.NewRegistry()
 	if err := registry.Register(collector); err != nil {
@@ -47,24 +52,11 @@ func TestCachedCollectorCollect(t *testing.T) {
 	if !containsMetric(metricFamilies, "yace_test_metric") {
 		t.Fatal("yace_test_metric not found in gathered metrics")
 	}
-}
-
-func TestCachedCollectorCollectEmptySnapshot(t *testing.T) {
-	t.Parallel()
-
-	collector := newCachedCollector()
-
-	registry := prometheus.NewRegistry()
-	if err := registry.Register(collector); err != nil {
-		t.Fatalf("registry.Register() error = %v", err)
+	if factory.refreshCount != 1 {
+		t.Fatalf("factory.refreshCount = %d, want 1", factory.refreshCount)
 	}
-
-	metricFamilies, err := registry.Gather()
-	if err != nil {
-		t.Fatalf("registry.Gather() error = %v", err)
-	}
-	if len(metricFamilies) != 0 {
-		t.Fatalf("len(metricFamilies) = %d, want 0", len(metricFamilies))
+	if factory.clearCount != 1 {
+		t.Fatalf("factory.clearCount = %d, want 1", factory.clearCount)
 	}
 }
 
@@ -73,11 +65,11 @@ type stubFactory struct {
 	clearCount   int
 }
 
-func (f *stubFactory) GetCloudwatchClient(string, model.Role, cloudwatchclient.ConcurrencyConfig) cloudwatchclient.Client {
+func (f *stubFactory) GetCloudwatchClient(string, model.Role, cloudwatchclient.ConcurrencyConfig, *promutil.ScrapeMetrics) cloudwatchclient.Client {
 	return nil
 }
 
-func (f *stubFactory) GetTaggingClient(string, model.Role, int) tagging.Client {
+func (f *stubFactory) GetTaggingClient(string, model.Role, int, *promutil.ScrapeMetrics) tagging.Client {
 	return nil
 }
 
