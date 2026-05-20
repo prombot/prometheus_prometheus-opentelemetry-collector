@@ -61,6 +61,8 @@ func discardLogger() *slog.Logger {
 
 type configDecoder struct{}
 
+var _ prombridge.ConfigDecoder = (configDecoder{})
+
 func (configDecoder) DecodeConfig(raw map[string]interface{}) (prombridge.Config, error) {
 	return decodeConfig(raw)
 }

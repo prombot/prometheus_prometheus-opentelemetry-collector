@@ -58,8 +58,3 @@ func newFactoryWithLifecycleManagerBuilder(builder func() prombridge.ExporterLif
 		),
 	)
 }
-
-var (
-	_ prombridge.ExporterLifecycleManager = (*lifecycleManager)(nil)
-	_ prombridge.ConfigDecoder            = (configDecoder{})
-)

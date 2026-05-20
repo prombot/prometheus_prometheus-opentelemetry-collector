@@ -48,6 +48,8 @@ type lifecycleManager struct {
 	clientFactory cachedClientFactory
 }
 
+var _ prombridge.ExporterLifecycleManager = (*lifecycleManager)(nil)
+
 func newLifecycleManager() *lifecycleManager {
 	return &lifecycleManager{
 		newClientFactory: func(logger *slog.Logger, jobsCfg model.JobsConfig, fips bool) (cachedClientFactory, error) {
