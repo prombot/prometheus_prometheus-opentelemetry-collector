@@ -18,11 +18,10 @@ import (
 	"io"
 	"log/slog"
 	"reflect"
-	"strings"
 	"time"
 	"unicode"
 
-	"github.com/mitchellh/mapstructure"
+	"github.com/go-viper/mapstructure/v2"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/model"
 	prombridge "github.com/prometheus/opentelemetry-collector-bridge"
@@ -119,11 +118,9 @@ func (configDecoder) DecodeConfig(raw map[string]interface{}) (prombridge.Config
 func decodeConfig(raw map[string]interface{}) (*config.Config, error) {
 	cfg := config.DefaultConfig()
 	decoder, err := mapstructure.NewDecoder(&mapstructure.DecoderConfig{
-		Result:      &cfg,
-		ErrorUnused: true,
-		MatchName: func(configKey, fieldName string) bool {
-			return strings.EqualFold(strings.ReplaceAll(configKey, "_", ""), fieldName)
-		},
+		Result:       &cfg,
+		ErrorUnused:  true,
+		MapFieldName: snakeCase,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("failed to create YACE config decoder: %w", err)
