@@ -41,7 +41,7 @@ func newFactoryWithLifecycleManagerBuilder(builder func() prombridge.ExporterLif
 		func() component.Config {
 			return &prombridge.ReceiverConfig{
 				ScrapeInterval: 5 * time.Minute,
-				ExporterConfig: defaultComponentDefaults(),
+				ExporterConfig: componentDefaults(),
 			}
 		},
 		receiver.WithMetrics(

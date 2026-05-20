@@ -17,7 +17,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"reflect"
 	"strings"
+	"time"
+	"unicode"
 
 	"github.com/mitchellh/mapstructure"
 	"github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
@@ -25,22 +28,68 @@ import (
 	prombridge "github.com/prometheus/opentelemetry-collector-bridge"
 )
 
-func defaultComponentDefaults() map[string]interface{} {
+func componentDefaults() map[string]interface{} {
 	cfg := config.DefaultConfig()
-	return map[string]interface{}{
-		"fips_enabled":            cfg.FIPSEnabled,
-		"metrics_per_query":       cfg.MetricsPerQuery,
-		"labels_snake_case":       cfg.LabelsSnakeCase,
-		"tagging_api_concurrency": cfg.TaggingAPIConcurrency,
-		"feature_flags":           cfg.FeatureFlags,
-		"cloudwatch_concurrency": map[string]interface{}{
-			"single_limit":          cfg.CloudwatchConcurrency.SingleLimit,
-			"per_api_limit_enabled": cfg.CloudwatchConcurrency.PerAPILimitEnabled,
-			"list_metrics":          cfg.CloudwatchConcurrency.ListMetrics,
-			"get_metric_data":       cfg.CloudwatchConcurrency.GetMetricData,
-			"get_metric_statistics": cfg.CloudwatchConcurrency.GetMetricStatistics,
-		},
+	return defaultsMap(reflect.ValueOf(cfg))
+}
+
+func defaultsMap(rv reflect.Value) map[string]interface{} {
+	out := map[string]interface{}{}
+	rt := rv.Type()
+	for i := range rt.NumField() {
+		field := rt.Field(i)
+		value := rv.Field(i)
+		if !value.CanInterface() {
+			continue
+		}
+
+		out[snakeCase(field.Name)] = defaultValue(value)
 	}
+	return out
+}
+
+func defaultValue(value reflect.Value) interface{} {
+	if value.Type() == reflect.TypeOf(time.Duration(0)) {
+		return value.Interface().(time.Duration).String()
+	}
+	if value.Kind() == reflect.Struct {
+		return defaultsMap(value)
+	}
+	return value.Interface()
+}
+
+func snakeCase(name string) string {
+	runes := []rune(name)
+	var out []rune
+	for i, r := range runes {
+		if i == 0 {
+			out = append(out, unicode.ToLower(r))
+			continue
+		}
+
+		prev := runes[i-1]
+		if unicode.IsUpper(r) {
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) {
+				out = append(out, '_')
+			} else if unicode.IsUpper(prev) {
+				next := rune(0)
+				if i+1 < len(runes) {
+					next = runes[i+1]
+				}
+				if next != 0 && unicode.IsLower(next) {
+					prevPrev := rune(0)
+					if i >= 2 {
+						prevPrev = runes[i-2]
+					}
+					if unicode.IsUpper(prevPrev) {
+						out = append(out, '_')
+					}
+				}
+			}
+		}
+		out = append(out, unicode.ToLower(r))
+	}
+	return string(out)
 }
 
 func jobsConfig(cfg config.Config, logger *slog.Logger) (model.JobsConfig, error) {

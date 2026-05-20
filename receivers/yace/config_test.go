@@ -16,6 +16,7 @@ package otelcollector
 import (
 	"path/filepath"
 	"reflect"
+	"sort"
 	"testing"
 
 	yaceconfig "github.com/prometheus-community/yet-another-cloudwatch-exporter/pkg/config"
@@ -32,9 +33,10 @@ func TestDefaultConfig(t *testing.T) {
 		t.Fatalf("TaggingAPIConcurrency = %d, want > 0", cfg.TaggingAPIConcurrency)
 	}
 
-	defaults := defaultComponentDefaults()
+	defaults := componentDefaults()
 
 	expectedDefaults := map[string]interface{}{
+		"scrape_config_file":      cfg.ScrapeConfigFile,
 		"fips_enabled":            cfg.FIPSEnabled,
 		"metrics_per_query":       cfg.MetricsPerQuery,
 		"labels_snake_case":       cfg.LabelsSnakeCase,
@@ -45,9 +47,6 @@ func TestDefaultConfig(t *testing.T) {
 		if got := defaults[key]; !reflect.DeepEqual(got, want) {
 			t.Fatalf("defaults[%s] = %#v, want %#v", key, got, want)
 		}
-	}
-	if _, ok := defaults["scrape_config_file"]; ok {
-		t.Fatal("defaults[scrape_config_file] present, want omitted")
 	}
 
 	cloudwatchDefaults, ok := defaults["cloudwatch_concurrency"].(map[string]interface{})
@@ -66,6 +65,40 @@ func TestDefaultConfig(t *testing.T) {
 		if got := cloudwatchDefaults[key]; !reflect.DeepEqual(got, want) {
 			t.Fatalf("cloudwatch defaults %s = %#v, want %#v", key, got, want)
 		}
+	}
+}
+
+func TestComponentDefaultsKeysMirrorYACEConfig(t *testing.T) {
+	t.Parallel()
+
+	defaults := componentDefaults()
+	want := []string{
+		"cloudwatch_concurrency",
+		"feature_flags",
+		"fips_enabled",
+		"labels_snake_case",
+		"metrics_per_query",
+		"scrape_config_file",
+		"tagging_api_concurrency",
+	}
+	if got := sortedKeys(defaults); !reflect.DeepEqual(got, want) {
+		t.Fatalf("default keys = %#v, want %#v", got, want)
+	}
+
+	cloudwatchDefaults, ok := defaults["cloudwatch_concurrency"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("defaults[cloudwatch_concurrency] has type %T, want map[string]interface{}", defaults["cloudwatch_concurrency"])
+	}
+
+	wantCloudwatch := []string{
+		"get_metric_data",
+		"get_metric_statistics",
+		"list_metrics",
+		"per_api_limit_enabled",
+		"single_limit",
+	}
+	if got := sortedKeys(cloudwatchDefaults); !reflect.DeepEqual(got, wantCloudwatch) {
+		t.Fatalf("cloudwatch default keys = %#v, want %#v", got, wantCloudwatch)
 	}
 }
 
@@ -235,13 +268,13 @@ func TestDecodeConfigErrors(t *testing.T) {
 func TestDecodeConfigDefaultsMatchYACEDefaultConfig(t *testing.T) {
 	t.Parallel()
 
-	got, err := decodeConfig(defaultComponentDefaults())
+	got, err := decodeConfig(componentDefaults())
 	if err != nil {
-		t.Fatalf("decodeConfig(defaultComponentDefaults()) error = %v", err)
+		t.Fatalf("decodeConfig(componentDefaults()) error = %v", err)
 	}
 	want := yaceconfig.DefaultConfig()
 	if !reflect.DeepEqual(got, &want) {
-		t.Fatalf("decodeConfig(defaultComponentDefaults()) = %#v, want %#v", got, &want)
+		t.Fatalf("decodeConfig(componentDefaults()) = %#v, want %#v", got, &want)
 	}
 }
 
@@ -253,4 +286,13 @@ func validConfig() *yaceconfig.Config {
 
 func validScrapeConfigFile() string {
 	return filepath.Join("testdata", "sts_region.ok.yml")
+}
+
+func sortedKeys(m map[string]interface{}) []string {
+	keys := make([]string, 0, len(m))
+	for key := range m {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
