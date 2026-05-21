@@ -65,11 +65,11 @@ type stubFactory struct {
 	clearCount   int
 }
 
-func (f *stubFactory) GetCloudwatchClient(string, model.Role, cloudwatchclient.ConcurrencyConfig, *promutil.ScrapeMetrics) cloudwatchclient.Client {
+func (f *stubFactory) GetCloudwatchClient(string, model.Role, cloudwatchclient.ConcurrencyConfig) cloudwatchclient.Client {
 	return nil
 }
 
-func (f *stubFactory) GetTaggingClient(string, model.Role, int, *promutil.ScrapeMetrics) tagging.Client {
+func (f *stubFactory) GetTaggingClient(string, model.Role, int) tagging.Client {
 	return nil
 }
 

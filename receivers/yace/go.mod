@@ -4,7 +4,7 @@ go 1.25.0
 
 require (
 	github.com/go-viper/mapstructure/v2 v2.5.0
-	github.com/prometheus-community/yet-another-cloudwatch-exporter v0.64.1-0.20260514200301-dbfbc0a08094
+	github.com/prometheus-community/yet-another-cloudwatch-exporter v0.64.1-0.20260521141809-5887d0f8881e
 	github.com/prometheus/client_golang v1.23.2
 	github.com/prometheus/client_model v0.6.2
 	github.com/prometheus/opentelemetry-collector-bridge v0.0.0-20260506175129-5551af82db56
